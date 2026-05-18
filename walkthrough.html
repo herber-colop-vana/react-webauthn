@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebAuthn POC — A Guided Walkthrough</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:           #f6efde;
+    --bg-elev:      #ede4ca;
+    --bg-deep:      #1d1610;
+    --paper-edge:   #e2d6b8;
+    --ink:          #1a140f;
+    --ink-muted:    #6b5a44;
+    --ink-faint:    #a08a6a;
+    --rule:         #c9bb9e;
+    --rule-soft:    #ddd0b3;
+    --signal:       #b8401f;
+    --signal-deep:  #7a2810;
+    --signal-soft:  #f3d6b9;
+    --teal:         #2c5b58;
+    --teal-soft:    #c8ddd9;
+    --serif:        "Fraunces", "EB Garamond", Georgia, serif;
+    --sans:         "Instrument Sans", system-ui, sans-serif;
+    --mono:         "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Paper grain via SVG noise, baked into a data URI so the file is fully self-contained. */
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-image:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.10  0 0 0 0 0.08  0 0 0 0 0.05  0 0 0 0.035 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+    background-attachment: fixed;
+  }
+
+  ::selection { background: var(--signal); color: var(--bg); }
+
+  /* ------------------------------------------------------------------ layout */
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 5rem 2rem 8rem;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4rem 3rem;
+  }
+
+  @media (min-width: 1040px) {
+    .page {
+      grid-template-columns: 200px minmax(0, 680px) 1fr;
+      align-items: start;
+    }
+    .masthead { grid-column: 1 / -1; }
+    .toc       { grid-column: 1; position: sticky; top: 2.5rem; }
+    main       { grid-column: 2 / 4; max-width: 680px; }
+  }
+
+  /* ------------------------------------------------------------------ masthead */
+  .masthead {
+    padding-bottom: 3rem;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+  }
+  .masthead::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; bottom: -1px;
+    height: 1px;
+    background: var(--ink);
+    width: 64px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-bottom: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .eyebrow::before {
+    content: "";
+    display: inline-block;
+    width: 28px; height: 1px;
+    background: var(--signal);
+  }
+
+  .title {
+    font-family: var(--serif);
+    font-variation-settings: "opsz" 144, "SOFT" 50;
+    font-weight: 400;
+    font-size: clamp(2.4rem, 5.5vw, 4.4rem);
+    line-height: 1.02;
+    letter-spacing: -0.018em;
+    margin: 0 0 1.5rem;
+    color: var(--ink);
+    max-width: 18ch;
+  }
+  .title em {
+    font-style: italic;
+    color: var(--signal);
+    font-variation-settings: "opsz" 144, "SOFT" 100;
+  }
+
+  .lede {
+    font-family: var(--serif);
+    font-variation-settings: "opsz" 14;
+    font-weight: 300;
+    font-size: 1.32rem;
+    line-height: 1.45;
+    color: var(--ink-muted);
+    max-width: 42ch;
+    margin: 0 0 2.5rem;
+  }
+
+  .meta {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+  }
+  .meta .dot { color: var(--ink-faint); }
+
+  /* ------------------------------------------------------------------ table of contents */
+  .toc {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    line-height: 1.6;
+  }
+  .toc-label {
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--ink-faint);
+    margin-bottom: 1rem;
+    font-size: 0.68rem;
+  }
+  .toc ol {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border-left: 1px solid var(--rule);
+  }
+  .toc li { padding: 0; margin: 0; }
+  .toc a {
+    display: block;
+    padding: 0.45rem 0 0.45rem 1rem;
+    color: var(--ink-muted);
+    text-decoration: none;
+    border-left: 2px solid transparent;
+    margin-left: -1px;
+    transition: all 0.18s ease;
+  }
+  .toc a:hover {
+    color: var(--ink);
+    border-left-color: var(--signal);
+  }
+  .toc .num {
+    color: var(--ink-faint);
+    margin-right: 0.6rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 1039px) {
+    .toc {
+      padding: 1.5rem;
+      background: var(--bg-elev);
+      border-radius: 4px;
+      border: 1px solid var(--rule-soft);
+    }
+    .toc ol { border-left: none; }
+    .toc a { padding-left: 0; }
+    .toc a:hover { border-left: none; padding-left: 0.5rem; }
+  }
+
+  /* ------------------------------------------------------------------ phases */
+  .phase {
+    padding: 4.5rem 0 0;
+    position: relative;
+  }
+  .phase + .phase { border-top: 1px solid var(--rule); }
+
+  .phase-head {
+    display: flex;
+    align-items: baseline;
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+  }
+  .phase-num {
+    font-family: var(--serif);
+    font-variation-settings: "opsz" 144;
+    font-weight: 300;
+    font-size: 4.5rem;
+    line-height: 1;
+    color: var(--ink-faint);
+    letter-spacing: -0.04em;
+    flex-shrink: 0;
+  }
+  .phase-num em {
+    color: var(--signal);
+    font-style: normal;
+  }
+  .phase h2 {
+    font-family: var(--serif);
+    font-variation-settings: "opsz" 80;
+    font-weight: 500;
+    font-size: 2rem;
+    line-height: 1.15;
+    letter-spacing: -0.012em;
+    margin: 0;
+    color: var(--ink);
+    max-width: 22ch;
+  }
+
+  .phase h3 {
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 0.78rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--signal);
+    margin: 3rem 0 0.8rem;
+  }
+
+  .phase p {
+    margin: 0 0 1.2rem;
+    color: var(--ink);
+  }
+
+  .phase p + p { margin-top: 0; }
+
+  /* ------------------------------------------------------------------ inline elements */
+  strong, b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .term {
+    font-style: italic;
+    color: var(--signal);
+    font-family: var(--serif);
+    font-variation-settings: "opsz" 14;
+    font-weight: 500;
+  }
+
+  code, .ref {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    font-weight: 500;
+  }
+
+  .ref {
+    display: inline-block;
+    padding: 0.05em 0.45em;
+    background: var(--bg-elev);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    color: var(--ink);
+    white-space: nowrap;
+    line-height: 1.4;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .ref:hover {
+    background: var(--signal-soft);
+    border-color: var(--signal);
+  }
+  .ref .colon { color: var(--ink-faint); }
+  .ref .line  { color: var(--signal); }
+
+  /* inline code (not a ref) */
+  p > code, li > code {
+    background: var(--bg-elev);
+    padding: 0.05em 0.35em;
+    border-radius: 3px;
+    color: var(--signal-deep);
+  }
+
+  /* ------------------------------------------------------------------ pull quote / aside */
+  .aside {
+    margin: 2rem 0;
+    padding: 1.4rem 1.6rem;
+    background: var(--bg-elev);
+    border-left: 2px solid var(--signal);
+    position: relative;
+  }
+  .aside .aside-label {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--signal);
+    margin-bottom: 0.5rem;
+    display: block;
+  }
+  .aside p { margin: 0; }
+  .aside p + p { margin-top: 0.75rem; }
+
+  /* ------------------------------------------------------------------ lists */
+  .steps {
+    list-style: none;
+    counter-reset: step;
+    padding: 0;
+    margin: 1.5rem 0;
+  }
+  .steps li {
+    counter-increment: step;
+    position: relative;
+    padding-left: 3.5rem;
+    margin-bottom: 1.5rem;
+    min-height: 2.4rem;
+  }
+  .steps li::before {
+    content: counter(step, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 0.1em;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--signal);
+    background: var(--bg);
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    width: 2.2rem;
+    height: 2.2rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 500;
+  }
+
+  ul.bullets { list-style: none; padding-left: 0; margin: 0 0 1.2rem; }
+  ul.bullets li {
+    padding-left: 1.5rem;
+    position: relative;
+    margin-bottom: 0.4rem;
+  }
+  ul.bullets li::before {
+    content: "—";
+    position: absolute;
+    left: 0;
+    color: var(--signal);
+  }
+
+  /* ------------------------------------------------------------------ sequence diagram */
+  .diagram {
+    margin: 2.5rem 0;
+    padding: 1.5rem;
+    background: var(--bg-elev);
+    border: 1px solid var(--rule-soft);
+    border-radius: 4px;
+    position: relative;
+  }
+  .diagram-caption {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--ink-muted);
+    margin-bottom: 1rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .diagram-caption .marker {
+    color: var(--signal);
+  }
+  .diagram svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  /* ------------------------------------------------------------------ stored-shape box */
+  .stored {
+    margin: 2rem 0;
+    padding: 1.5rem 1.8rem;
+    background: var(--bg-deep);
+    color: var(--paper-edge);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    line-height: 1.7;
+    position: relative;
+    overflow: hidden;
+  }
+  .stored::before {
+    content: "STORED ON THE SERVER";
+    position: absolute;
+    top: 0.8rem; right: 1rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.18em;
+    color: var(--signal);
+    opacity: 0.85;
+  }
+  .stored .k { color: var(--ink-faint); }
+  .stored .v { color: var(--paper-edge); }
+  .stored .c { color: #8a7d65; font-style: italic; }
+  .stored .num { color: #d4a05a; }
+  .stored .str { color: #e6c39a; }
+
+  /* ------------------------------------------------------------------ key takeaway */
+  .takeaway {
+    margin: 3rem 0;
+    padding: 2rem;
+    border: 1px solid var(--ink);
+    position: relative;
+    background:
+      linear-gradient(135deg, transparent 49%, var(--rule-soft) 49%, var(--rule-soft) 51%, transparent 51%) 0 0/8px 8px;
+    background-color: var(--bg);
+  }
+  .takeaway-inner {
+    background: var(--bg);
+    padding: 1.5rem 2rem;
+  }
+  .takeaway-label {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--signal);
+    margin-bottom: 0.75rem;
+  }
+  .takeaway p {
+    font-family: var(--serif);
+    font-variation-settings: "opsz" 24;
+    font-weight: 400;
+    font-size: 1.25rem;
+    line-height: 1.45;
+    margin: 0;
+    color: var(--ink);
+  }
+
+  /* ------------------------------------------------------------------ footer */
+  footer {
+    margin-top: 6rem;
+    padding-top: 3rem;
+    border-top: 1px solid var(--rule);
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 2rem;
+    flex-wrap: wrap;
+  }
+  footer .colophon { max-width: 32ch; }
+  footer .end { color: var(--signal); }
+
+  /* ------------------------------------------------------------------ motion */
+  @media (prefers-reduced-motion: no-preference) {
+    .masthead > * {
+      animation: rise 0.7s ease-out both;
+    }
+    .masthead .eyebrow { animation-delay: 0s; }
+    .masthead .title   { animation-delay: 0.1s; }
+    .masthead .lede    { animation-delay: 0.25s; }
+    .masthead .meta    { animation-delay: 0.4s; }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  }
+
+  /* ------------------------------------------------------------------ print */
+  @media print {
+    body { background: white; }
+    .toc { display: none; }
+    .page { display: block; padding: 0; }
+    .phase { page-break-inside: avoid; }
+    .diagram { break-inside: avoid; }
+    main { max-width: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <!-- ============================================================ MASTHEAD -->
+  <header class="masthead">
+    <div class="eyebrow">A Guided Walkthrough &nbsp;·&nbsp; react-webauthn</div>
+    <h1 class="title">Two requests, one signature, and the way passkeys <em>actually</em> work.</h1>
+    <p class="lede">A step-by-step trace of the React + Express POC — every file, every function, every reason it has to exist. Read it once and the protocol stops feeling like magic.</p>
+    <div class="meta">
+      <span>≈ 12 MIN READ</span>
+      <span class="dot">·</span>
+      <span>WEBAUTHN / FIDO2</span>
+      <span class="dot">·</span>
+      <span>LAB NOTES</span>
+    </div>
+  </header>
+
+  <!-- ============================================================ TOC -->
+  <nav class="toc" aria-label="Table of contents">
+    <div class="toc-label">Contents</div>
+    <ol>
+      <li><a href="#prologue"><span class="num">00</span>Prologue</a></li>
+      <li><a href="#phase-server"><span class="num">01</span>Server boot</a></li>
+      <li><a href="#phase-spa"><span class="num">02</span>SPA boot</a></li>
+      <li><a href="#phase-register"><span class="num">03</span>Registration</a></li>
+      <li><a href="#phase-login"><span class="num">04</span>Authentication</a></li>
+      <li><a href="#phase-account"><span class="num">05</span>Account</a></li>
+      <li><a href="#appendix"><span class="num">06</span>Why this exists</a></li>
+      <li><a href="#trace"><span class="num">07</span>Trace it live</a></li>
+    </ol>
+  </nav>
+
+  <!-- ============================================================ MAIN -->
+  <main>
+
+    <!-- ---------------------------------------------------------- PROLOGUE -->
+    <section id="prologue" class="phase" style="border-top:none; padding-top: 1rem;">
+      <p>WebAuthn looks intimidating because the spec is written in cryptographer's English. In practice it boils down to a <span class="term">two-request ceremony</span> performed twice: once to register a passkey, once to use it. The server's job is to issue random challenges, remember them long enough for the response to come back, and verify the signature against a stored public key.</p>
+      <p>Everything else in the codebase — the session, the proxy, the user handle, the signCount — exists to support that single pattern. This walkthrough follows the bytes from the moment the server boots to the moment a passkey is deleted, naming every file and function as it passes by.</p>
+
+      <div class="takeaway">
+        <div class="takeaway-inner">
+          <div class="takeaway-label">The one thing to remember</div>
+          <p>A WebAuthn ceremony is <em>options → verify</em>. The server stores a random challenge between those two requests. If you understand that single sentence, the rest is implementation detail.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- PHASE 0 — SERVER -->
+    <section id="phase-server" class="phase">
+      <div class="phase-head">
+        <div class="phase-num"><em>00</em></div>
+        <h2>The server starts.</h2>
+      </div>
+
+      <p>The entry point is <span class="ref">server/src/index.ts<span class="colon">:</span><span class="line">14-37</span></span>. It does four things, in order, and every one of them serves the ceremony that hasn't happened yet.</p>
+
+      <ol class="steps">
+        <li><strong>CORS allowing credentials.</strong> Lets the SPA at <code>http://localhost:5173</code> send cookies cross-origin. In dev the Vite proxy makes this mostly belt-and-braces; in production it's load-bearing. <span class="ref">index.ts<span class="colon">:</span><span class="line">27</span></span></li>
+        <li><strong>JSON body parsing.</strong> Attestation and assertion responses arrive as chunky JSON — public keys, signatures, client data, all base64url-encoded. The <code>1mb</code> cap is generous. <span class="ref">index.ts<span class="colon">:</span><span class="line">28</span></span></li>
+        <li><strong>Session middleware.</strong> The non-obvious piece. A ceremony spans two requests; the session is how the challenge issued in request #1 is still there when request #2 arrives. <span class="ref">index.ts<span class="colon">:</span><span class="line">29</span></span></li>
+        <li><strong>Three feature routers</strong> under <code>/api</code>: registration, login, account management. <span class="ref">index.ts<span class="colon">:</span><span class="line">31-33</span></span></li>
+      </ol>
+
+      <p>When the log line <code>webauthn-poc server listening on http://localhost:3000</code> prints, the server is idle and waiting. Nothing WebAuthn-specific has happened yet — that's the point.</p>
+    </section>
+
+    <!-- ---------------------------------------------------------- PHASE 1 — SPA -->
+    <section id="phase-spa" class="phase">
+      <div class="phase-head">
+        <div class="phase-num"><em>01</em></div>
+        <h2>The SPA boots and asks <em>who am I?</em></h2>
+      </div>
+
+      <p><span class="ref">client/src/main.tsx<span class="colon">:</span><span class="line">12-16</span></span> mounts <code>&lt;App /&gt;</code> into <code>#root</code>. No WebAuthn yet — just React.</p>
+
+      <p>Then <span class="ref">client/src/App.tsx<span class="colon">:</span><span class="line">16-44</span></span> takes over. On mount it calls <code>refresh()</code>, which hits <code>GET /api/me</code> through the fetch wrapper in <span class="ref">client/src/api.ts<span class="colon">:</span><span class="line">13-24</span></span>.</p>
+
+      <div class="aside">
+        <span class="aside-label">The detail that breaks everything if you forget it</span>
+        <p>Line 16 of <code>api.ts</code> says <code>credentials: 'include'</code>. Without that, the session cookie isn't sent, the server can't correlate <code>/verify</code> with the challenge it issued in <code>/options</code>, and <strong>every WebAuthn ceremony silently fails</strong> with a "no challenge in session" error. This is the single most common mistake in client setups.</p>
+      </div>
+
+      <p>The server's response decides the next screen:</p>
+
+      <ul class="bullets">
+        <li><strong>No session yet</strong> → 401 from <span class="ref">server/src/routes/account.ts<span class="colon">:</span><span class="line">24-28</span></span> → <code>setMe(null)</code> → <code>&lt;AuthGate /&gt;</code> renders.</li>
+        <li><strong>Already logged in</strong> → 200 with <code>{ username, credentials }</code> → <code>&lt;Account /&gt;</code> renders.</li>
+      </ul>
+
+      <p>A first-time visitor lands on <code>&lt;AuthGate /&gt;</code>. Username field, two buttons: Register, Sign in.</p>
+    </section>
+
+    <!-- ---------------------------------------------------------- PHASE 2 — REGISTRATION -->
+    <section id="phase-register" class="phase">
+      <div class="phase-head">
+        <div class="phase-num"><em>02</em></div>
+        <h2>Registration: minting a new passkey.</h2>
+      </div>
+
+      <p>The user types a username and clicks <strong>Register</strong>. <span class="ref">client/src/pages/AuthGate.tsx<span class="colon">:</span><span class="line">33-50</span></span> runs <code>register()</code> in three steps. The diagram below shows every byte that moves across the wire.</p>
+
+      <div class="diagram">
+        <div class="diagram-caption">
+          <span><span class="marker">●</span> Registration ceremony &nbsp;·&nbsp; <code>navigator.credentials.create()</code></span>
+          <span>11 events</span>
+        </div>
+        <svg viewBox="0 0 900 820" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Registration sequence diagram">
+          <defs>
+            <marker id="arrow-reg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#1a140f"/>
+            </marker>
+            <marker id="arrow-reg-signal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#b8401f"/>
+            </marker>
+          </defs>
+
+          <!-- lane headers -->
+          <g font-family="JetBrains Mono, monospace" font-size="13" font-weight="500">
+            <rect x="60"  y="14" width="180" height="36" rx="3" fill="#1a140f"/>
+            <text x="150" y="38" text-anchor="middle" fill="#f6efde">Browser</text>
+
+            <rect x="360" y="14" width="180" height="36" rx="3" fill="#1a140f"/>
+            <text x="450" y="38" text-anchor="middle" fill="#f6efde">Server</text>
+
+            <rect x="660" y="14" width="180" height="36" rx="3" fill="#b8401f"/>
+            <text x="750" y="38" text-anchor="middle" fill="#f6efde">Authenticator</text>
+          </g>
+
+          <!-- lifelines -->
+          <g stroke="#c9bb9e" stroke-width="1" stroke-dasharray="3 5">
+            <line x1="150" y1="56" x2="150" y2="800"/>
+            <line x1="450" y1="56" x2="450" y2="800"/>
+            <line x1="750" y1="56" x2="750" y2="800"/>
+          </g>
+
+          <!-- step 1: Browser -> Server -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="96" text-anchor="middle">POST /api/register/options &nbsp; { username }</text>
+            <line x1="156" y1="110" x2="444" y2="110" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-reg)"/>
+            <text x="300" y="125" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b5a44">AuthGate.tsx:37</text>
+          </g>
+
+          <!-- step 2: Server self note -->
+          <g>
+            <rect x="370" y="148" width="160" height="48" rx="3" fill="#f3d6b9" stroke="#b8401f"/>
+            <text x="450" y="167" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="12" fill="#7a2810" font-weight="600">generateRegistrationOptions</text>
+            <text x="450" y="184" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#7a2810">random challenge → session</text>
+          </g>
+
+          <!-- step 3: Server -> Browser -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="230" text-anchor="middle">PublicKeyCredentialCreationOptions JSON</text>
+            <line x1="444" y1="244" x2="156" y2="244" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-reg)"/>
+            <text x="300" y="259" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b5a44">register.ts:55-74</text>
+          </g>
+
+          <!-- step 4: Browser -> Authenticator (via @simplewebauthn/browser) -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="450" y="296" text-anchor="middle">startRegistration() &nbsp;→&nbsp; navigator.credentials.create()</text>
+            <line x1="156" y1="310" x2="744" y2="310" stroke="#b8401f" stroke-width="1.5" marker-end="url(#arrow-reg-signal)"/>
+            <text x="450" y="325" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#b8401f">AuthGate.tsx:38</text>
+          </g>
+
+          <!-- step 5: Authenticator self note -->
+          <g>
+            <rect x="650" y="348" width="200" height="64" rx="3" fill="#1d1610" stroke="#b8401f"/>
+            <text x="750" y="367" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="12" fill="#f6efde" font-weight="600">generate keypair</text>
+            <text x="750" y="384" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#a08a6a">private key never leaves device</text>
+            <text x="750" y="400" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#a08a6a">sign attestation</text>
+          </g>
+
+          <!-- step 6: Authenticator -> Browser -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="450" y="444" text-anchor="middle">attestation response (public key + signature)</text>
+            <line x1="744" y1="458" x2="156" y2="458" stroke="#b8401f" stroke-width="1.5" marker-end="url(#arrow-reg-signal)"/>
+          </g>
+
+          <!-- step 7: Browser -> Server -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="500" text-anchor="middle">POST /api/register/verify &nbsp; { response, label }</text>
+            <line x1="156" y1="514" x2="444" y2="514" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-reg)"/>
+            <text x="300" y="529" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b5a44">AuthGate.tsx:39</text>
+          </g>
+
+          <!-- step 8: Server self note -->
+          <g>
+            <rect x="350" y="552" width="200" height="100" rx="3" fill="#f3d6b9" stroke="#b8401f"/>
+            <text x="450" y="572" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="12" fill="#7a2810" font-weight="600">verifyRegistrationResponse</text>
+            <text x="450" y="591" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#7a2810">✓ signature</text>
+            <text x="450" y="607" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#7a2810">✓ challenge matches session</text>
+            <text x="450" y="623" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#7a2810">✓ origin = http://localhost:5173</text>
+            <text x="450" y="639" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#7a2810">✓ rpID hash = localhost</text>
+          </g>
+
+          <!-- step 9: Server self note (persist) -->
+          <g>
+            <rect x="370" y="672" width="160" height="48" rx="3" fill="#1d1610"/>
+            <text x="450" y="691" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="12" fill="#f6efde" font-weight="600">addCredential()</text>
+            <text x="450" y="708" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#a08a6a">loggedInUser = username</text>
+          </g>
+
+          <!-- step 10: Server -> Browser -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="752" text-anchor="middle">{ verified: true }</text>
+            <line x1="444" y1="766" x2="156" y2="766" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-reg)"/>
+            <text x="300" y="788" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b5a44">register.ts:129</text>
+          </g>
+        </svg>
+      </div>
+
+      <h3>Step one — the options request</h3>
+      <p>The server handler at <span class="ref">server/src/routes/register.ts<span class="colon">:</span><span class="line">44-75</span></span> does the heavy lifting. It resolves the user (creating one on the fly if needed), calls <code>generateRegistrationOptions</code> from <code>@simplewebauthn/server</code>, and — <em>the crucial line</em> — stashes the generated challenge on the session at <span class="ref">register.ts<span class="colon">:</span><span class="line">73</span></span>. The server is now in a "ceremony in progress" state for this browser.</p>
+
+      <p>Two subtleties worth knowing about: the <code>excludeCredentials</code> list at <span class="ref">register.ts<span class="colon">:</span><span class="line">63-66</span></span> tells the browser <em>"refuse to enroll any authenticator the user already has registered"</em>, and <code>residentKey: 'preferred'</code> at <span class="ref">register.ts<span class="colon">:</span><span class="line">68</span></span> asks the authenticator to make a discoverable credential so future logins can be usernameless.</p>
+
+      <h3>Step two — the authenticator does cryptography</h3>
+      <p>Back on the client, <code>startRegistration()</code> from <code>@simplewebauthn/browser</code> takes over. It decodes the base64url challenge into an <code>ArrayBuffer</code>, calls <code>navigator.credentials.create()</code> with the decoded options, the OS shows the passkey prompt, and the authenticator <strong>generates a fresh keypair</strong>. The private key never leaves the device. The public key plus a signature proving the keypair was just generated come back as an <span class="term">attestation</span>.</p>
+
+      <h3>Step three — the verify request</h3>
+      <p>The client posts the attestation to <code>/api/register/verify</code>. Server-side, <span class="ref">register.ts<span class="colon">:</span><span class="line">85-133</span></span> pulls the expected challenge back off the session, calls <code>verifyRegistrationResponse</code> (which does the actual signature math, challenge match, origin check, and rpID hash check), and if it passes, persists the new credential.</p>
+
+      <p>Here's exactly what gets persisted, per credential:</p>
+
+      <div class="stored">
+<span class="c">// server/src/store.ts:19-36</span><br>
+{<br>
+&nbsp;&nbsp;<span class="k">id</span>:          <span class="str">"a1b2c3..."</span>          <span class="c">// base64url credential ID</span><br>
+&nbsp;&nbsp;<span class="k">publicKey</span>:   <span class="str">Uint8Array&lt;...&gt;</span>      <span class="c">// COSE-encoded public key</span><br>
+&nbsp;&nbsp;<span class="k">counter</span>:     <span class="num">0</span>                    <span class="c">// signCount, advances each login</span><br>
+&nbsp;&nbsp;<span class="k">transports</span>:  <span class="str">["internal"]</span>         <span class="c">// where the key lives</span><br>
+&nbsp;&nbsp;<span class="k">label</span>:       <span class="str">"Mac passkey"</span>        <span class="c">// UX only</span><br>
+&nbsp;&nbsp;<span class="k">createdAt</span>:   <span class="str">"2026-05-15T..."</span>     <span class="c">// UX only</span><br>
+}
+      </div>
+
+      <p>The handler clears the challenge at <span class="ref">register.ts<span class="colon">:</span><span class="line">127</span></span> (it's single-use), sets <code>loggedInUser</code> at line 128, and returns <code>{ verified: true }</code>. The client's <code>onAuthenticated()</code> callback triggers another <code>/api/me</code>, which now succeeds, and <code>&lt;Account /&gt;</code> replaces <code>&lt;AuthGate /&gt;</code>.</p>
+    </section>
+
+    <!-- ---------------------------------------------------------- PHASE 3 — LOGIN -->
+    <section id="phase-login" class="phase">
+      <div class="phase-head">
+        <div class="phase-num"><em>03</em></div>
+        <h2>Authentication: <em>proving</em> the key.</h2>
+      </div>
+
+      <p>The user logs out, comes back later, and clicks <strong>Sign in</strong>. The shape is identical to registration: options, talk to authenticator, verify. What changes is what's verified — instead of attesting a brand-new keypair, the authenticator proves it still holds the private key for a credential the server already knows about.</p>
+
+      <div class="diagram">
+        <div class="diagram-caption">
+          <span><span class="marker">●</span> Authentication ceremony &nbsp;·&nbsp; <code>navigator.credentials.get()</code></span>
+          <span>9 events</span>
+        </div>
+        <svg viewBox="0 0 900 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Authentication sequence diagram">
+          <defs>
+            <marker id="arrow-auth" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#1a140f"/>
+            </marker>
+            <marker id="arrow-auth-signal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#2c5b58"/>
+            </marker>
+          </defs>
+
+          <g font-family="JetBrains Mono, monospace" font-size="13" font-weight="500">
+            <rect x="60"  y="14" width="180" height="36" rx="3" fill="#1a140f"/>
+            <text x="150" y="38" text-anchor="middle" fill="#f6efde">Browser</text>
+
+            <rect x="360" y="14" width="180" height="36" rx="3" fill="#1a140f"/>
+            <text x="450" y="38" text-anchor="middle" fill="#f6efde">Server</text>
+
+            <rect x="660" y="14" width="180" height="36" rx="3" fill="#2c5b58"/>
+            <text x="750" y="38" text-anchor="middle" fill="#f6efde">Authenticator</text>
+          </g>
+
+          <g stroke="#c9bb9e" stroke-width="1" stroke-dasharray="3 5">
+            <line x1="150" y1="56" x2="150" y2="700"/>
+            <line x1="450" y1="56" x2="450" y2="700"/>
+            <line x1="750" y1="56" x2="750" y2="700"/>
+          </g>
+
+          <!-- step 1 -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="96" text-anchor="middle">POST /api/login/options &nbsp; { username? }</text>
+            <line x1="156" y1="110" x2="444" y2="110" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-auth)"/>
+            <text x="300" y="125" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b5a44">AuthGate.tsx:63</text>
+          </g>
+
+          <!-- step 2 -->
+          <g>
+            <rect x="370" y="148" width="160" height="48" rx="3" fill="#c8ddd9" stroke="#2c5b58"/>
+            <text x="450" y="167" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="12" fill="#2c5b58" font-weight="600">generateAuthenticationOptions</text>
+            <text x="450" y="184" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#2c5b58">new challenge → session</text>
+          </g>
+
+          <!-- step 3 -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="230" text-anchor="middle">PublicKeyCredentialRequestOptions JSON</text>
+            <line x1="444" y1="244" x2="156" y2="244" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-auth)"/>
+            <text x="300" y="259" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b5a44">login.ts:45-54</text>
+          </g>
+
+          <!-- step 4 -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="450" y="296" text-anchor="middle">startAuthentication() &nbsp;→&nbsp; navigator.credentials.get()</text>
+            <line x1="156" y1="310" x2="744" y2="310" stroke="#2c5b58" stroke-width="1.5" marker-end="url(#arrow-auth-signal)"/>
+          </g>
+
+          <!-- step 5 -->
+          <g>
+            <rect x="650" y="348" width="200" height="64" rx="3" fill="#1d1610" stroke="#2c5b58"/>
+            <text x="750" y="367" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="12" fill="#f6efde" font-weight="600">sign challenge with private key</text>
+            <text x="750" y="384" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#a08a6a">user presence + verification</text>
+            <text x="750" y="400" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#a08a6a">signCount++</text>
+          </g>
+
+          <!-- step 6 -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="450" y="444" text-anchor="middle">assertion (credentialID + signature)</text>
+            <line x1="744" y1="458" x2="156" y2="458" stroke="#2c5b58" stroke-width="1.5" marker-end="url(#arrow-auth-signal)"/>
+          </g>
+
+          <!-- step 7 -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="500" text-anchor="middle">POST /api/login/verify &nbsp; { response }</text>
+            <line x1="156" y1="514" x2="444" y2="514" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-auth)"/>
+          </g>
+
+          <!-- step 8 -->
+          <g>
+            <rect x="350" y="552" width="200" height="84" rx="3" fill="#c8ddd9" stroke="#2c5b58"/>
+            <text x="450" y="572" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="12" fill="#2c5b58" font-weight="600">verifyAuthenticationResponse</text>
+            <text x="450" y="591" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#2c5b58">✓ signature against stored key</text>
+            <text x="450" y="607" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#2c5b58">✓ challenge / origin / rpID</text>
+            <text x="450" y="623" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="11" fill="#2c5b58">✓ counter advanced</text>
+          </g>
+
+          <!-- step 9 -->
+          <g font-family="Instrument Sans, sans-serif" font-size="13" fill="#1a140f">
+            <text x="300" y="668" text-anchor="middle">{ verified: true, username }</text>
+            <line x1="444" y1="682" x2="156" y2="682" stroke="#1a140f" stroke-width="1.5" marker-end="url(#arrow-auth)"/>
+            <text x="300" y="702" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b5a44">login.ts:104</text>
+          </g>
+        </svg>
+      </div>
+
+      <h3>The lookup trick</h3>
+      <p>On the verify request the client doesn't send a username — just the assertion. The server uses the <code>credentialID</code> coming back in the response to figure out who this is. <span class="ref">server/src/routes/login.ts<span class="colon">:</span><span class="line">73-74</span></span> calls <code>findUserByCredentialID</code>, which hits the secondary index in <span class="ref">store.ts<span class="colon">:</span><span class="line">75-78</span></span> instead of scanning every user's credentials. In SQL this would be the credentials table's primary key.</p>
+
+      <h3>The discoverable-credential variant</h3>
+      <p>If the client posts <code>/api/login/options</code> with no username, the server returns options with an empty <code>allowCredentials</code> list. The authenticator then picks one of its own <em>resident credentials</em> and uses it. This is the truly passwordless flow — the user types nothing, just clicks Sign in, and the OS shows their available passkeys for this site.</p>
+
+      <h3>The replay defense</h3>
+      <p>Every successful login bumps <code>counter</code> via <span class="ref">store.ts<span class="colon">:</span><span class="line">103-108</span></span>. The next time the same credential authenticates, the library checks that the new counter is greater than the stored one. If it's not, that's the spec's signal for a cloned authenticator and verification fails. Authenticators that don't track a counter return 0 — the spec allows this, and SimpleWebAuthn handles it.</p>
+    </section>
+
+    <!-- ---------------------------------------------------------- PHASE 4 — ACCOUNT -->
+    <section id="phase-account" class="phase">
+      <div class="phase-head">
+        <div class="phase-num"><em>04</em></div>
+        <h2>Multiple passkeys per user.</h2>
+      </div>
+
+      <p><code>&lt;Account /&gt;</code> at <span class="ref">client/src/pages/Account.tsx<span class="colon">:</span><span class="line">17-91</span></span> lists every registered credential and offers three actions. None of them involve new WebAuthn primitives — they reuse the ceremonies above or hit plain CRUD endpoints.</p>
+
+      <h3>Add another passkey</h3>
+      <p>Reuses the registration ceremony with one critical change at <span class="ref">Account.tsx<span class="colon">:</span><span class="line">33</span></span>: the request body is <code>{}</code>, <strong>not</strong> <code>{ username }</code>. The server reads the identity from <code>req.session.loggedInUser</code> at <span class="ref">register.ts<span class="colon">:</span><span class="line">48</span></span>. That detail matters — without it, a logged-in attacker could register a new passkey under someone else's account just by lying in the body.</p>
+
+      <p>The <code>excludeCredentials</code> list is now non-empty, so attempting to enroll the same authenticator twice is refused by the browser.</p>
+
+      <h3>Remove a passkey</h3>
+      <p><code>DELETE /api/credentials/:id</code> at <span class="ref">server/src/routes/account.ts<span class="colon">:</span><span class="line">52-64</span></span>. Reads the username from the session (never the URL or body), removes the credential from the user's array, and drops the entry from the secondary index.</p>
+
+      <h3>Log out</h3>
+      <p><code>req.session.destroy()</code> at <span class="ref">account.ts<span class="colon">:</span><span class="line">73-75</span></span>. The session is gone; the passkeys stay registered. Next time the user wants in, they sign in with the same key.</p>
+    </section>
+
+    <!-- ---------------------------------------------------------- APPENDIX -->
+    <section id="appendix" class="phase">
+      <div class="phase-head">
+        <div class="phase-num"><em>05</em></div>
+        <h2>Why these pieces exist.</h2>
+      </div>
+
+      <p>Four files that don't look like much but each fix a specific protocol detail.</p>
+
+      <h3>config.ts — the four strict values</h3>
+      <p><code>rpID</code> is hostname-only because the authenticator binds each credential to that hostname. <code>origin</code> is the exact URL the page is served from because the server checks it against <code>clientDataJSON.origin</code>. Any mismatch — port wrong, scheme wrong, trailing slash off — and the ceremony rejects. <code>localhost</code> is the one host browsers accept over plain HTTP; everything else requires HTTPS.</p>
+
+      <h3>session.ts — the bridge between requests</h3>
+      <p>The session exists for exactly one reason: WebAuthn ceremonies span two HTTP requests, and the challenge issued during the first one must be readable during the second. <span class="ref">session.ts<span class="colon">:</span><span class="line">21-29</span></span> augments <code>SessionData</code> so <code>req.session.currentChallenge</code> and <code>req.session.loggedInUser</code> are typed throughout the codebase. MemoryStore is fine for a POC; in production swap it for Redis or DB-backed.</p>
+
+      <h3>store.ts — the schema in disguise</h3>
+      <p>Two <code>Map</code>s. The shape of <code>StoredCredential</code> at <span class="ref">store.ts<span class="colon">:</span><span class="line">19-36</span></span> is essentially the schema of a <code>credentials</code> table: <code>id</code>, <code>publicKey</code>, <code>counter</code>, <code>transports</code>, plus a foreign key to the user. The shape of <code>User</code> at <span class="ref">store.ts<span class="colon">:</span><span class="line">38-45</span></span> shows the one WebAuthn-specific column you wouldn't otherwise have on a users table: the random <code>id</code> (the "user handle"), kept stable across username changes because the authenticator stores it alongside the credential.</p>
+
+      <h3>vite.config.ts — first-party cookies in dev</h3>
+      <p>The <code>/api</code> proxy is what makes session cookies work locally. Without it, the browser would see the client at <code>:5173</code> and the API at <code>:3000</code> as cross-origin, SameSite rules would kick in, and the session would silently fail to persist between options and verify. The proxy makes both endpoints look like the same origin to the browser.</p>
+    </section>
+
+    <!-- ---------------------------------------------------------- CLOSING -->
+    <section id="trace" class="phase">
+      <div class="phase-head">
+        <div class="phase-num"><em>06</em></div>
+        <h2>Trace it live.</h2>
+      </div>
+
+      <p>The fastest way to make this click is to run both processes, open DevTools to the Network panel, filter for <code>/api/</code>, and execute one registration. You'll see exactly two relevant requests:</p>
+
+      <ul class="bullets">
+        <li><code>POST /api/register/options</code> — response contains <code>challenge: "abc..."</code></li>
+        <li><code>POST /api/register/verify</code> — request body's <code>response.response.clientDataJSON</code> (base64url-decode it; it's JSON) contains <code>"challenge":"abc..."</code> — the <em>same value</em></li>
+      </ul>
+
+      <p>That match is the entire ceremony. The session is what made it possible to compare them.</p>
+
+      <div class="takeaway">
+        <div class="takeaway-inner">
+          <div class="takeaway-label">Closing thought</div>
+          <p>Everything else — discoverable credentials, signCount, COSE encoding, user verification flags, transports, attestation formats — is detail layered on top of <em>options → verify, with a challenge that has to survive in between</em>. Now that you've seen the protocol from the bytes up, the rest is just reading.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div class="colophon">
+        Set in Fraunces and Instrument Sans. Code in JetBrains Mono. Drawn by hand, served from <code>walkthrough.html</code>.
+      </div>
+      <div class="end">— fin —</div>
+    </footer>
+
+  </main>
+</div>
+
+</body>
+</html>
